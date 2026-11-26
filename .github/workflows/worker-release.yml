@@ -1,0 +1,100 @@
+name: Release Windows worker
+
+on:
+  push:
+    tags:
+      - 'worker-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-worker-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2022
+    env:
+      ZOOTROPE_UPDATE_PUBLIC_KEY: ${{ vars.ZOOTROPE_UPDATE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release version and public key
+        shell: pwsh
+        run: |
+          $version = (Get-Content Cargo.toml | Select-String '^version = "(\d+\.\d+\.\d+)"$').Matches.Groups[1].Value
+          if (!$version -or $env:GITHUB_REF_NAME -cne "worker-v$version") {
+            throw "The tag must match the stable Cargo package version."
+          }
+          if ($env:ZOOTROPE_UPDATE_PUBLIC_KEY -cnotmatch '^[0-9a-f]{64}$') {
+            throw "Configure the worker update public key before releasing."
+          }
+      - name: Test, build, and verify notices
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory dist | Out-Null
+          $notices = Join-Path (Get-Location) 'dist/THIRD-PARTY-NOTICES.txt'
+          ./scripts/write-release-notices.ps1 -OutputPath $notices
+          $env:ZOOTROPE_WORKER_DEPENDENCY_NOTICES = $notices
+          cargo build --locked --release --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target/x86_64-pc-windows-msvc/release/zootrope-worker.exe,LICENSE,NOTICE -Destination dist
+          $verification = Start-Process -FilePath ./dist/zootrope-worker.exe -ArgumentList '--write-license-notices', 'embedded-notices.txt' -Wait -PassThru
+          if ($verification.ExitCode -ne 0) { throw 'Could not export embedded notices.' }
+          $embedded = Get-Content embedded-notices.txt -Raw
+          if (!$embedded.Contains((Get-Content $notices -Raw)) -or !$embedded.Contains((Get-Content NOTICE -Raw).Trim())) {
+            throw 'The executable is missing license notices.'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-worker
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-worker
+      - name: Sign the update manifest
+        env:
+          PRIVATE_KEY: ${{ secrets.ZOOTROPE_UPDATE_SIGNING_KEY }}
+          PUBLIC_KEY: ${{ vars.ZOOTROPE_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#worker-v}"
+          binary=zootrope-worker.exe
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$PRIVATE_KEY" > "$key"
+          derived=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | xxd -p -c 32)
+          test "$derived" = "$PUBLIC_KEY"
+          jq -n --arg version "$version" --arg sha "$(sha256sum "$binary" | cut -d ' ' -f 1)" \
+            --argjson size "$(stat -c %s "$binary")" \
+            '{version:$version,target:"x86_64-pc-windows-msvc",filename:"zootrope-worker.exe",size:$size,sha256:$sha}' > worker-update.json
+          openssl pkeyutl -sign -rawin -inkey "$key" -in worker-update.json -out worker-update.sig
+      - name: Publish the Windows worker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --repo "$RELEASE_REPO" --json isDraft > release.json 2>/dev/null; then
+            test "$(jq -r .isDraft release.json)" = true
+          else
+            gh release create "$tag" --repo "$RELEASE_REPO" --verify-tag --draft \
+              --title "Zootrope Worker ${tag#worker-v}" \
+              --notes "Windows x64 release of Zootrope Worker."
+          fi
+          gh release upload "$tag" --repo "$RELEASE_REPO" --clobber \
+            zootrope-worker.exe worker-update.json worker-update.sig LICENSE NOTICE THIRD-PARTY-NOTICES.txt
+          gh release edit "$tag" --repo "$RELEASE_REPO" --draft=false --latest

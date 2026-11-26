@@ -1,0 +1,14 @@
+# Third-party notices
+
+The dependencies below retain their own license terms. Source archives for registry dependencies are available from crates.io.
+
+{{#each licenses}}
+## {{{name}}} ({{id}})
+
+{{#each used_by}}
+- {{crate.name}} {{crate.version}} — https://crates.io/crates/{{crate.name}}/{{crate.version}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}
