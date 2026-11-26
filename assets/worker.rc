@@ -1,0 +1,2 @@
+// GPUI loads the executable's icon group with resource ID 1.
+1 ICON "zootrope.ico"
