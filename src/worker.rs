@@ -31,8 +31,6 @@ pub struct Endpoints {
     pub comfyui: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blender: Option<BlenderEndpoint>,
-    #[serde(rename = "workspaceRoot", skip_serializing_if = "Option::is_none")]
-    pub workspace_root: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -47,7 +45,6 @@ pub struct Settings {
     pub comfy_url: String,
     pub blender_host: String,
     pub blender_port: u16,
-    pub workspace_root: String,
 }
 
 pub fn load_config(path: &Path) -> Result<WorkerConfig, String> {
@@ -81,24 +78,12 @@ fn endpoints(settings: &Settings) -> Result<Endpoints, String> {
     {
         return Err("Enter a valid Blender bridge host.".into());
     }
-    let path = settings.workspace_root.as_bytes();
-    let absolute_drive = path.len() >= 3
-        && path[0].is_ascii_alphabetic()
-        && path[1] == b':'
-        && matches!(path[2], b'\\' | b'/');
-    let absolute_unc = settings.workspace_root.starts_with("\\\\");
-    if settings.workspace_root.len() > 2048 || !(absolute_drive || absolute_unc) {
-        return Err(
-            "The shared project folder must be an absolute Windows path, such as Z:\\.".into(),
-        );
-    }
     Ok(Endpoints {
         comfyui: Some(endpoint(&settings.comfy_url, "ComfyUI")?),
         blender: Some(BlenderEndpoint {
             host: settings.blender_host.clone(),
             port: settings.blender_port,
         }),
-        workspace_root: Some(settings.workspace_root.clone()),
     })
 }
 
@@ -295,7 +280,6 @@ fn filtered_endpoints(saved: &Endpoints, capabilities: &[&str]) -> Endpoints {
             .then(|| saved.comfyui.clone())
             .flatten(),
         blender: has_blender.then(|| saved.blender.clone()).flatten(),
-        workspace_root: has_blender.then(|| saved.workspace_root.clone()).flatten(),
     }
 }
 

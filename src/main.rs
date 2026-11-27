@@ -33,7 +33,6 @@ struct Settings {
     comfy_url: String,
     blender_host: String,
     blender_port: String,
-    workspace_root: String,
 }
 
 impl Default for Settings {
@@ -44,7 +43,6 @@ impl Default for Settings {
             comfy_url: "http://host.docker.internal:8188".into(),
             blender_host: "host.docker.internal".into(),
             blender_port: "9876".into(),
-            workspace_root: "Z:\\".into(),
         }
     }
 }
@@ -96,7 +94,6 @@ pub struct WorkerApp {
     comfy_url: Entity<InputState>,
     blender_host: Entity<InputState>,
     blender_port: Entity<InputState>,
-    workspace_root: Entity<InputState>,
     status: SharedString,
     running: Option<Arc<AtomicBool>>,
     paired_worker: Option<String>,
@@ -130,7 +127,6 @@ impl WorkerApp {
             ),
             blender_host: new_input(window, cx, "host.docker.internal", &settings.blender_host),
             blender_port: new_input(window, cx, "9876", &settings.blender_port),
-            workspace_root: new_input(window, cx, "Z:\\", &settings.workspace_root),
             status: "Pair this PC using your default browser.".into(),
             running: None,
             paired_worker: None,
@@ -326,7 +322,6 @@ impl WorkerApp {
             comfy_url: Self::value(&self.comfy_url, cx).trim().to_string(),
             blender_host: Self::value(&self.blender_host, cx).trim().to_string(),
             blender_port: Self::value(&self.blender_port, cx).trim().to_string(),
-            workspace_root: Self::value(&self.workspace_root, cx).trim().to_string(),
         };
         if settings.server_url.is_empty() || settings.worker_name.is_empty() {
             return Err("Enter the Zootrope address and a name for this worker.".into());
@@ -366,7 +361,6 @@ impl WorkerApp {
                 comfy_url: settings.comfy_url,
                 blender_host: settings.blender_host,
                 blender_port: settings.blender_port.parse().unwrap_or(9876),
-                workspace_root: settings.workspace_root,
             })
         });
         let pairing = match pairing {
@@ -878,11 +872,6 @@ impl Render for WorkerApp {
                                     .label("Blender bridge port")
                                     .child(Input::new(&self.blender_port)),
                             )
-                            .child(
-                                Field::new()
-                                    .label("Shared project folder")
-                                    .child(Input::new(&self.workspace_root)),
-                            ),
                     )
                 })
                 .child(

@@ -34,11 +34,9 @@ function advertisedEndpoints() {
   const comfyui = value("--comfy-url") || process.env.ZOOTROPE_WORKER_COMFYUI_URL || "http://host.docker.internal:8188";
   const blenderHost = value("--blender-host") || process.env.ZOOTROPE_WORKER_BLENDER_HOST || "host.docker.internal";
   const blenderPort = Number(value("--blender-port") || process.env.ZOOTROPE_WORKER_BLENDER_PORT || 9876);
-  const workspaceRoot = value("--workspace-root") || process.env.ZOOTROPE_WORKER_WORKSPACE_ROOT;
   const endpoints = {};
   if (typeof comfyui === "string" && comfyui.trim()) endpoints.comfyui = new URL(comfyui).origin;
   if (typeof blenderHost === "string" && blenderHost.trim() && Number.isInteger(blenderPort) && blenderPort > 0 && blenderPort < 65536) endpoints.blender = { host: blenderHost.trim(), port: blenderPort };
-  if (typeof workspaceRoot === "string" && workspaceRoot.trim()) endpoints.workspaceRoot = workspaceRoot.trim();
   return endpoints;
 }
 
@@ -73,7 +71,7 @@ async function run() {
   while (!stopped) {
     const localCapabilities = await capabilities();
     try {
-      const workerEndpoints = Object.fromEntries(Object.entries(config.endpoints ?? {}).filter(([key]) => localCapabilities.includes(key) || key === "workspaceRoot" && localCapabilities.includes("blender")));
+      const workerEndpoints = Object.fromEntries(Object.entries(config.endpoints ?? {}).filter(([key]) => localCapabilities.includes(key)));
       await call(`${endpoint}/api/workers/heartbeat`, { method: "POST", headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" }, body: JSON.stringify({ capabilities: localCapabilities, endpoints: workerEndpoints }) });
       console.log(`Conectado · ${localCapabilities.length ? localCapabilities.join(", ") : "sin motores locales detectados"}`);
     } catch (error) { console.error(`No se pudo actualizar la conexión: ${error.message}`); }
